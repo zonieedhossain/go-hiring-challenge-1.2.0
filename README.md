@@ -32,3 +32,102 @@ This repository contains a Go application for managing products and their prices
   - `make docker-down`: Will stop the docker containers.
 
 Follow up for the assignemnt here: [ASSIGNMENT.md](ASSIGNMENT.md)
+
+---
+
+# Implementation Summary
+
+This document explains what has been implemented based on the given instructions.
+
+## Catalog Endpoint
+
+- The catalog endpoint uses a repository interface instead of a concrete database implementation.
+- Products are fetched through this interface to keep the handler simple and easy to test.
+
+## Product Categories
+
+- A new product category model is added.
+- Each category has:
+    - an internal ID
+    - a unique code
+    - a name
+- Products are linked to categories using a foreign key.
+- Categories are created as:
+    - Clothing → PROD001, PROD004, PROD007
+    - Shoes → PROD002, PROD006
+    - Accessories → PROD003, PROD005, PROD008
+
+## Catalog Response
+
+- The catalog response includes product category information.
+- Internal database fields are not returned in the API response.
+
+
+## Pagination
+
+- The catalog endpoint supports pagination using `offset` and `limit`.
+- Default values:
+    - offset: 0
+    - limit: 10
+- Limit must be between 1 and 100.
+- The response includes the total number of products.
+
+## Filtering
+
+- Products can be filtered by:
+    - category code
+    - price less than a given value
+- Invalid filter values return a bad request response.
+
+## Product Details Endpoint
+
+- A product details endpoint is available at `/catalog/{code}`.
+- It returns:
+    - product information
+    - category
+    - variants
+- If a variant does not have a price, it uses the product price.
+- Errors are handled properly.
+- Unit tests are included.
+
+### Route format note
+
+- The route is defined as `/catalog/{code}` instead of `/catalog/:code`.
+- This follows the Go `net/http` ServeMux path parameter format.
+- It avoids using framework-specific syntax and works with the standard library router.
+
+## Categories Endpoint
+
+### GET /categories
+- Returns all categories.
+- Unit tests are included.
+
+### POST /categories
+- Creates a new category using JSON input.
+- Requires `code` and `name`.
+- Duplicate category codes are handled correctly.
+- Unit tests are included.
+
+## Testing
+
+- Unit tests are written for catalog handlers.
+- Unit tests are written for category handlers.
+- Repositories are mocked in handler tests.
+- Tests can be run using:
+
+## Error Handling and Logging
+
+- Database errors are not returned directly to the client.
+- Errors are mapped to proper HTTP status codes.
+- Errors are logged inside handlers for debugging.
+
+## Submission Check
+
+- The project is zipped from the root directory.
+- No environment files or secrets are included.
+- All tests pass.
+- The zip file contains source code, migrations, tests and README.
+
+## Final Note
+
+All tasks from the instructions are completed.

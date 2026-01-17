@@ -11,6 +11,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/mytheresa/go-hiring-challenge/app/catalog"
+	"github.com/mytheresa/go-hiring-challenge/app/categories"
 	"github.com/mytheresa/go-hiring-challenge/app/database"
 	"github.com/mytheresa/go-hiring-challenge/models"
 )
@@ -38,9 +39,18 @@ func main() {
 	prodRepo := models.NewProductsRepository(db)
 	cat := catalog.NewCatalogHandler(prodRepo)
 
+	// category handlers
+	categoryRepo := models.NewCategoryRepository(db)
+	categories := categories.NewCategoriesHandler(categoryRepo)
+
 	// Set up routing
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog", cat.HandleGet)
+	mux.HandleFunc("GET /catalog/{code}", cat.HandleGetByCode)
+
+	// category routing
+	mux.HandleFunc("GET /categories", categories.HandleGet)
+	mux.HandleFunc("POST /categories", categories.HandleCreate)
 
 	// Set up the HTTP server
 	srv := &http.Server{
