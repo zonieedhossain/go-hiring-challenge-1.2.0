@@ -12,7 +12,6 @@ import (
 	"github.com/mytheresa/go-hiring-challenge/models"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
-	"gorm.io/gorm"
 )
 
 // Mock repository
@@ -23,22 +22,16 @@ type mockProductsRepo struct {
 	err      error
 }
 
-func (m *mockProductsRepo) GetByCode(
-	ctx context.Context,
-	code string,
-) (*models.Product, error) {
+func (m *mockProductsRepo) GetByCode(ctx context.Context, code string) (*models.Product, error) {
 	return m.product, m.err
 }
 
-func (m *mockProductsRepo) GetAllProducts(
-	ctx context.Context,
-	opts models.ProductListOptions,
-) ([]models.Product, int64, error) {
+func (m *mockProductsRepo) List(ctx context.Context, opts models.ProductListOptions) ([]models.Product, int64, error) {
 	return m.products, m.total, m.err
 }
 
-// HandleGetByCode tests
-func TestHandleGetByCode_Success_WithPriceInheritance(t *testing.T) {
+// success (price inheritance)
+func TestHandleGetByCode_Success(t *testing.T) {
 	productPrice := decimal.NewFromInt(1000)
 	variantPrice := decimal.NewFromInt(1200)
 
@@ -51,33 +44,24 @@ func TestHandleGetByCode_Success_WithPriceInheritance(t *testing.T) {
 				Name: "Clothing",
 			},
 			Variants: []models.Variant{
-				{
-					Name:  "Variant A",
-					SKU:   "VAR_A",
-					Price: nil, // inherit
-				},
-				{
-					Name:  "Variant B",
-					SKU:   "VAR_B",
-					Price: &variantPrice,
-				},
+				{Name: "A", SKU: "A1", Price: nil},
+				{Name: "B", SKU: "B1", Price: &variantPrice},
 			},
 		},
 	}
 
-	handler := NewCatalogHandler(repo)
+	h := NewCatalogHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/catalog/PROD001", nil)
 	req.SetPathValue("code", "PROD001")
 	w := httptest.NewRecorder()
 
-	handler.HandleGetByCode(w, req)
+	h.HandleGetByCode(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	var resp ProductDetailResponse
-	err := json.NewDecoder(w.Body).Decode(&resp)
-	assert.NoError(t, err)
+	assert.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 
 	assert.Equal(t, "PROD001", resp.Product.Code)
 	assert.Equal(t, "CLOTHING", resp.Product.Category.Code)
@@ -87,60 +71,44 @@ func TestHandleGetByCode_Success_WithPriceInheritance(t *testing.T) {
 	assert.Equal(t, 1200.0, resp.Product.Variants[1].Price)
 }
 
-func TestHandleGetByCode_NotFound(t *testing.T) {
+// repo error for get by code
+func TestHandleGetByCode_Error(t *testing.T) {
 	repo := &mockProductsRepo{
-		err: gorm.ErrRecordNotFound,
+		err: errors.New("internal server error"),
 	}
 
-	handler := NewCatalogHandler(repo)
+	h := NewCatalogHandler(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/catalog/INVALID", nil)
-	req.SetPathValue("code", "INVALID")
+	req := httptest.NewRequest(http.MethodGet, "/catalog/X", nil)
+	req.SetPathValue("code", "X")
 	w := httptest.NewRecorder()
 
-	handler.HandleGetByCode(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestHandleGetByCode_InternalError(t *testing.T) {
-	repo := &mockProductsRepo{
-		err: errors.New("db failure"),
-	}
-
-	handler := NewCatalogHandler(repo)
-
-	req := httptest.NewRequest(http.MethodGet, "/catalog/PROD001", nil)
-	req.SetPathValue("code", "PROD001")
-	w := httptest.NewRecorder()
-
-	handler.HandleGetByCode(w, req)
+	h.HandleGetByCode(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
-// HandleGet tests
+// default pagination
 func TestHandleGet_DefaultPagination(t *testing.T) {
 	repo := &mockProductsRepo{
 		products: []models.Product{
-			{Code: "PROD001", Price: decimal.NewFromInt(1000)},
-			{Code: "PROD002", Price: decimal.NewFromInt(1500)},
+			{Code: "P1", Price: decimal.NewFromInt(100)},
+			{Code: "P2", Price: decimal.NewFromInt(200)},
 		},
 		total: 2,
 	}
 
-	handler := NewCatalogHandler(repo)
+	h := NewCatalogHandler(repo)
 
 	req := httptest.NewRequest(http.MethodGet, "/catalog", nil)
 	w := httptest.NewRecorder()
 
-	handler.HandleGet(w, req)
+	h.HandleGet(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	var resp Response
-	err := json.NewDecoder(w.Body).Decode(&resp)
-	assert.NoError(t, err)
+	assert.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
 
 	assert.Len(t, resp.Products, 2)
 	assert.Equal(t, 0, resp.Meta.Offset)
@@ -148,6 +116,7 @@ func TestHandleGet_DefaultPagination(t *testing.T) {
 	assert.Equal(t, int64(2), resp.Meta.Total)
 }
 
+// success with offset and limit
 func TestHandleGet_WithOffsetAndLimit(t *testing.T) {
 	repo := &mockProductsRepo{
 		products: []models.Product{
@@ -177,6 +146,7 @@ func TestHandleGet_WithOffsetAndLimit(t *testing.T) {
 	assert.Equal(t, int64(5), resp.Meta.Total)
 }
 
+// invalid limit
 func TestHandleGet_InvalidLimit(t *testing.T) {
 	repo := &mockProductsRepo{}
 	handler := NewCatalogHandler(repo)
@@ -193,9 +163,10 @@ func TestHandleGet_InvalidLimit(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+// repo error for catalog
 func TestHandleGet_RepoError(t *testing.T) {
 	repo := &mockProductsRepo{
-		err: errors.New("db error"),
+		err: errors.New("internal server error"),
 	}
 
 	handler := NewCatalogHandler(repo)

@@ -40,7 +40,7 @@ func (r *ProductsRepository) GetByCode(ctx context.Context, code string) (*Produ
 	return &product, nil
 }
 
-func (r *ProductsRepository) GetAllProducts(ctx context.Context, opts ProductListOptions) (products []Product, total int64, err error) {
+func (r *ProductsRepository) List(ctx context.Context, opts ProductListOptions) (products []Product, total int64, err error) {
 	db := r.db.
 		WithContext(ctx).
 		Model(&Product{}).

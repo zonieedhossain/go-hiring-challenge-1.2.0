@@ -1,11 +1,16 @@
 package catalog
 
 import (
-	"errors"
+	"fmt"
+	"log"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/mytheresa/go-hiring-challenge/app/api"
-	"gorm.io/gorm"
+	"github.com/mytheresa/go-hiring-challenge/app/categories"
+	"github.com/mytheresa/go-hiring-challenge/models"
+	"github.com/shopspring/decimal"
 )
 
 type ProductDetailResponse struct {
@@ -24,21 +29,16 @@ type Meta struct {
 }
 
 type Product struct {
-	Code     string           `json:"code"`
-	Price    float64          `json:"price"`
-	Category *ProductCategory `json:"category,omitempty"`
-	Variants []ProductVariant `json:"variants,omitempty"`
+	Code     string                      `json:"code"`
+	Price    float64                     `json:"price"`
+	Category *categories.ProductCategory `json:"category,omitempty"`
+	Variants []ProductVariant            `json:"variants,omitempty"`
 }
 
 type ProductVariant struct {
 	Name  string  `json:"name"`
 	SKU   string  `json:"sku"`
 	Price float64 `json:"price"`
-}
-
-type ProductCategory struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
 }
 
 type CatalogHandler struct {
@@ -56,11 +56,13 @@ func (h *CatalogHandler) HandleGetByCode(w http.ResponseWriter, r *http.Request)
 
 	product, err := h.repo.GetByCode(r.Context(), code)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			api.ErrorResponse(w, http.StatusNotFound, "product not found")
-			return
-		}
-		api.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		// Log internal error for observability and debugging.
+		log.Printf(
+			"catalog.get_by_code failed: err=%v",
+			err,
+		)
+		status, msg := api.MapPostgresError(err)
+		api.ErrorResponse(w, status, msg)
 		return
 	}
 
@@ -83,7 +85,7 @@ func (h *CatalogHandler) HandleGetByCode(w http.ResponseWriter, r *http.Request)
 		Product: Product{
 			Code:  product.Code,
 			Price: product.Price.InexactFloat64(),
-			Category: &ProductCategory{
+			Category: &categories.ProductCategory{
 				Code: product.Category.Code,
 				Name: product.Category.Name,
 			},
@@ -102,9 +104,15 @@ func (h *CatalogHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, total, err := h.repo.GetAllProducts(r.Context(), opts)
+	res, total, err := h.repo.List(r.Context(), opts)
 	if err != nil {
-		api.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		// Log internal error for observability and debugging.
+		log.Printf(
+			"catalog.list failed: err=%v",
+			err,
+		)
+		status, msg := api.MapPostgresError(err)
+		api.ErrorResponse(w, status, msg)
 		return
 	}
 
@@ -127,4 +135,55 @@ func (h *CatalogHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	api.OKResponse(w, response)
+}
+
+func productListOptionsFromRequest(r *http.Request) (models.ProductListOptions, error) {
+	q := r.URL.Query()
+
+	offset, limit, err := parseOffsetLimit(q)
+	if err != nil {
+		return models.ProductListOptions{}, err
+	}
+
+	opts := models.ProductListOptions{
+		Offset: offset,
+		Limit:  limit,
+	}
+
+	if v := q.Get("category"); v != "" {
+		opts.CategoryCode = &v
+	}
+
+	if v := q.Get("price_lt"); v != "" {
+		price, err := decimal.NewFromString(v)
+		if err != nil {
+			return models.ProductListOptions{}, fmt.Errorf("price_lt must be a valid number")
+		}
+		opts.PriceLessThan = &price
+	}
+
+	return opts, nil
+}
+
+func parseOffsetLimit(q url.Values) (offset, limit int, err error) {
+	offset = 0
+	limit = 10
+
+	if v := q.Get("offset"); v != "" {
+		o, err := strconv.Atoi(v)
+		if err != nil || o < 0 {
+			return 0, 0, fmt.Errorf("offset must be >= 0")
+		}
+		offset = o
+	}
+
+	if v := q.Get("limit"); v != "" {
+		l, err := strconv.Atoi(v)
+		if err != nil || l < 1 || l > 100 {
+			return 0, 0, fmt.Errorf("limit must be between 1 and 100")
+		}
+		limit = l
+	}
+
+	return offset, limit, nil
 }

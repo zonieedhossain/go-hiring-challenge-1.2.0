@@ -8,5 +8,5 @@ import (
 
 type ProductsRepository interface {
 	GetByCode(ctx context.Context, code string) (*models.Product, error)
-	GetAllProducts(ctx context.Context, opts models.ProductListOptions) ([]models.Product, int64, error)
+	List(ctx context.Context, opts models.ProductListOptions) ([]models.Product, int64, error)
 }
